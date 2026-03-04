@@ -1,0 +1,635 @@
+\documentclass[a4paper,fleqn]{cas-dc}
+%\documentclass[a4paper,fleqn,longmktitle]{cas-dc}
+\usepackage[numbers]{natbib}
+\usepackage[utf8]{inputenc}  % 支持UTF-8编码
+\usepackage{siunitx}         % 规范单位排版（如米、百分比）
+\usepackage{geometry}        % 调整页面边距，提升可读性
+%\usepackage[authoryear]{natbib}
+%\usepackage[authoryear,longnamesfirst]{natbib}
+% 让编号按“首次引用顺序”展示（并对多篇引用做排序/压缩）
+\setcitestyle{numbers,sort&compress}
+% 表格标注规则：最好（best）用加粗，第二好（second-best）用下划线
+%%%Author macros
+\def\tsc#1{\csdef{#1}{\textsc{\lowercase{#1}}\xspace}}
+\tsc{WGM}
+\tsc{QE}
+%%%
+\begin{document}
+\let\WriteBookmarks\relax
+\def\floatpagepagefraction{1}
+\def\textpagefraction{.001}
+\let\printorcid\relax % 可去掉页面下方的ORCID(s)
+
+% Short title
+% \shorttitle{<short title of the paper for running head>} 
+\shorttitle{}    
+
+% Short author
+% \shortauthors{<short author list for running head>}
+\shortauthors{Ming Xiao et al.}
+
+%论文标题
+\title[mode = title]{HarborNet: A Robust Lightweight Fusion Network for Optical-SAR Land Cover Classification}  
+
+%作者信息
+\author[1]{Meng Tang}
+\author[1]{Yuelin He}
+\author[2]{Yuxin Liu}
+\author[1]{Edore Akpokodje}
+\author[3]{Zixuan Ni}
+\author[3]{Haonan Guo}
+
+\cormark[1]
+
+\address[1]{Department of Computer Science, Aberystwyth University, Penglais, Aberystwyth, United Kingdom} %声明第一单位
+\address[2]{Department of Computer Science, Peking University, Beijing, China} %声明第二单位
+\address[3]{State Key Laboratory of Information Engineering in Surveying, Mapping, and Remote Sensing, Wuhan University, Wuhan, China} %声明第三单位
+\cortext[1]{Corresponding author}  %声明通讯作者
+
+
+% Here goes the abstract
+\begin{abstract}
+The fusion of optical and Synthetic Aperture Radar (SAR) imagery is critical for achieving high-precision land cover classification (LCC). However, existing multimodal fusion methods face an inherent contradiction between fusion depth and computational efficiency, and lack robustness in cloud-cover scenarios with severe optical information loss. To address these challenges, this paper proposes HarborNet, a lightweight cross-modal fusion network dedicated to pixel-level LCC from paired optical and SAR imagery. The core design of HarborNet is to concentrate all cross-modal feature interactions at the deepest semantic bottleneck stage of the encoder, avoiding redundant attention calculation on shallow high-resolution feature maps, thus minimizing computational overhead while ensuring sufficient cross-modal fusion depth. Specifically, we design a Spatial Bottleneck Encoder (SBE) with a modality-differentiated cascaded attention pipeline, which adaptively mines complementary information between the two modalities according to their unique imaging characteristics. Experiments on three optical-SAR LCC benchmark datasets PIE-RGB-SAR, DDHR-SK, and WHU-OPT-SAR show that HarborNet achieves state-of-the-art (SOTA) classification performance, especially a significant accuracy leap in real and simulated cloud cover scenarios. Meanwhile, the model only has 60M trainable parameters and reaches an inference speed of 58.12 FPS, far exceeding mainstream SOTA models with the same accuracy level. Cross-domain experiments on the MFNet dataset further verify the strong generalization ability of the proposed fusion mechanism.
+\end{abstract}
+
+% Use if graphical abstract is present
+%\begin{graphicalabstract}
+%\includegraphics{}
+%\end{graphicalabstract}
+
+% Research highlights
+% \begin{highlights}
+% \item highlight-1
+% \item highlight-2
+% \item highlight-3
+% \end{highlights}
+
+% Keywords
+% Each keyword is seperated by \sep
+\begin{keywords}
+Land cover classification \sep Optical-SAR fusion \sep Semantic Segmentation \sep Cross-modal feature interaction \sep Information fusion
+\end{keywords}
+
+\maketitle
+\section{Introduction}
+High-resolution Earth observation enabled by remote sensing has become a key technical foundation for large-scale, dynamic land-cover mapping. It supports critical applications such as rapid emergency response to geological hazards, territorial spatial planning, dynamic ecological and environmental monitoring, and precision management of agricultural resources\citep{li2014monitoring,tu2020regional,guo2018semantic}. 
+
+Driven by operational needs for real-time and all-weather remote sensing interpretation, pixel-level semantic segmentation models are increasingly required to satisfy three competing objectives: (i) high accuracy under complex imaging conditions, (ii) computational efficiency and compact model size for on-board and edge deployment, and (iii) strong generalization across heterogeneous geographic regions and sensor modalities. However, existing mainstream methods have yet to strike a satisfactory balance among these three dimensions, which substantially hinders the real-world deployment of intelligent remote sensing interpretation. \citep{cao2023large}.
+
+Optical remote sensing systems acquire high-resolution imagery with rich spectral and textural information, enabling fine-grained discrimination of land-cover types under clear weather conditions \citep{kazakeviciute2020assessment}. Nevertheless, the imaging quality of optical sensors is fundamentally limited by atmospheric conditions such as cloud-cover , fog, haze, and rainfall will cause partial or even complete loss of effective ground information in optical imagery.\citep{araya2018monitoring}. In contrast, Synthetic Aperture Radar (SAR), as a microwave remote sensing system, operates with all-day and all-weather imaging capability \citep{ma2017review}. Its emitted microwave signals can penetrate cloud layers, vegetation canopies, and shallow surface coverings of ground objects, which perfectly compensates for the inherent defects of optical imagery in adverse observation conditions. However, SAR imagery also has unavoidable limitations: it lacks the rich spectral information that is critical for fine-grained land cover differentiation, and its inherent coherent speckle noise will reduce the reliability of feature extraction, making it difficult to achieve high-precision classification relying on single-modal SAR data \citep{lu2021geological,liu2022high}. Therefore, how to effectively fuse the heterogeneous complementary information of optical and SAR imagery, while breaking the contradiction between model accuracy, lightweight, and robustness, has become a core scientific problem to be solved in the current field of intelligent remote sensing interpretation \citep{li2022deep}.
+
+Existing optical-SAR multimodal fusion methods have made extensive explorations in cross-modal feature interaction, but still have three bottlenecks in practical applications. First, there is an inherent contradiction between fusion depth and computational efficiency. Most existing Transformer-based fusion methods deploy cross-modal attention interaction in multiple shallow and middle stages of the encoder \citep{zhang2023cmx}. The computational complexity of global attention increases exponentially with the resolution of feature maps, which leads to a sharp surge in model parameters, slow inference speed, and inability to adapt to real-time processing scenarios such as on-board computing and emergency response. Lightweight models, on the other hand, usually sacrifice the depth of cross-modal semantic interaction to reduce computational overhead, resulting in a significant drop in classification accuracy, especially for small and linear ground objects. Second, the complementary information between modalities cannot be effectively mined under adverse observation conditions. Most existing fusion methods adopt a static feature interaction strategy, which cannot realize adaptive information complementation between modalities when optical information is severely lost due to weather conditions. \citep{rizzoli2022multimodal}.
+
+To address the above three core bottlenecks, this paper proposes HarborNet, a lightweight cross-modal fusion network dedicated to pixel-level land cover classification from paired optical and SAR imagery. The core design of HarborNet is to concentrate all cross-modal feature interactions at the deepest semantic bottleneck stage of the encoder, and only perform global cross-modal alignment in the high-level semantic space. This design avoids redundant attention calculation on shallow high-resolution feature maps, and minimizes the computational overhead of the model while ensuring sufficient depth of cross-modal fusion. Specifically, HarborNet adopts a dual-stream encoder with independent parameters for optical and SAR modalities respectively, to fully capture the unique feature attributes of the two heterogeneous data sources. On this basis, we design a dedicated Spatial Bottleneck Encoder (SBE) as the core fusion module. In particular, SBE implements a three-stage attention cascade: (1) a SAR guided cross-attention stage to inject structural priors and align bimodal representations, (2) a global self-attention stage to capture whole contextual dependencies, and (3) a multi-scale optical cross-attention stage to refine fused features across resolutions. This progressive fusion scheme is intended to improve the reliability of the learned representations when optical observations are partially degraded or missing.To address the severe class imbalance commonly observed in remote sensing benchmarks and to stabilize optimization in deep architectures, we adopt a composite objective with both primary and auxiliary supervision. The primary prediction loss is defined as a joint segmentation criterion combining pixel-wise Cross-Entropy and Dice losses, which balances overlap and per-pixel classification. In addition, an auxiliary loss is imposed on the intermediate output of the SBE module to provide stronger gradient signals to the fusion pathway and to encourage more discriminative cross-modal representations during training.
+
+The main contributions of this paper are summarized as follows:
+\begin{enumerate}
+    \item We propose a lightweight cross-modal fusion architecture that concentrates all cross-modal interactions at deep layers semantic bottleneck of the encoder. This design breaks the inherent contradiction between fusion depth and computational efficiency in existing methods, and achieves an optimal balance between high classification accuracy, model lightweight, and real-time inference speed.
+    \item We design a Spatial Bottleneck Encoder (SBE) with a cascaded cross-modal attention pipeline. The module considers the heterogeneous imaging characteristics of optical and SAR data, and realizes adaptive cross-modal interaction and complementary feature extraction, leading to improved segmentation accuracy and enhanced robustness under challenging observation conditions.
+    \item We construct a joint supervision loss function combining main loss and auxiliary loss, which effectively alleviates the performance degradation caused by class imbalance in remote sensing datasets, while providing stronger gradient signals for the core fusion module, and solving the problem of gradient vanishing in deep network training.
+    \item We conduct extensive quantitative and qualitative experiments on three mainstream optical-SAR land cover classification benchmark datasets and a cross-domain multimodal semantic segmentation dataset (MFNet). The results show that HarborNet achieves state-of-the-art classification performance on all remote sensing datasets. Meanwhile, HarborNet contains only 60M trainable parameters and achieves 58.12 FPS under the same evaluation protocol. Cross-domain experiments further validate the transferability of the proposed fusion mechanism, indicating its potential to generalize to other cross-modal semantic segmentation tasks.
+\end{enumerate}
+ 
+Section 2 systematically reviews the related research progress in the field of single-modal remote sensing semantic segmentation, general cross-modal semantic segmentation, and optical-SAR fusion land cover classification. Section 3 details the overall architecture of the proposed HarborNet. Section 4 introduces the experimental datasets, evaluation metrics, and detailed implementation settings. Section 5 presents the quantitative and qualitative experimental results, comparative analysis with mainstream state-of-the-art methods, and ablation experiments to verify the effectiveness of each core component of the model. Finally, Section 6 concludes the paper and outlines future directions.
+
+\section{Related Work}
+In this section, we systematically review the research progress relevant to our work from two tightly coupled dimensions: the technical evolution of remote sensing semantic segmentation and fusion paradigms, and the current advances and  bottlenecks of optical-SAR fusion for land cover classification. For each research branch, we elaborate the technical development path while focusing on the unsolved limitations of existing methods, to clearly define the research gap addressed in this paper.
+
+\subsection{Remote Sensing Semantic Segmentation and Fusion Paradigms}
+Pixel-level semantic segmentation serves as the core technical foundation for intelligent land cover classification from remote sensing imagery, and its development has been dominated by two parallel technical routes: single-modal semantic segmentation and dual modal fusion semantic segmentation.
+
+For single-modal remote sensing semantic segmentation, existing studies are mainly divided into two technical routes: those based on optical imagery and those based on Synthetic Aperture Radar (SAR) imagery, both of which have undergone an evolution from traditional machine learning to deep learning. Early optical remote sensing land cover classification mainly relied on manually designed feature descriptors combined with classic machine learning methods including random forest \citep{rodriguez2012assessment}, support vector machines \citep{pei2014efficient}, and K-means clustering \citep{he2014enhanced}. These methods suffer from limited feature representation capability and insufficient generalization in complex remote sensing scenes with large variations in ground object scales. With the development of deep learning, Convolutional Neural Networks (CNNs) have become the mainstream paradigm, with Fully Convolutional Networks (FCNs) laying the foundation for end-to-end pixel-level prediction, and U-Net and its variants being widely adopted for their ability to fuse high-level semantic features and low-level spatial details via skip connections \citep{li2022land}. In recent years, Vision Transformers have further improved classification performance in large-scale complex scenes by capturing long-range contextual dependencies \citep{zhou2023building,yu2023long}. However, nearly all methods based on optical remote sensing imagery have a fundamental inherent limitation: their imaging quality and classification accuracy are highly susceptible to atmospheric interference such as cloud cover, which in turn causes severe performance degradation in practical all-weather monitoring scenarios. \citep{araya2018monitoring}.
+
+In contrast, SAR imagery has attracted extensive attention for its all-day, all-weather imaging capability. Early SAR-based classification studies mainly utilized the polarization characteristics of SAR data combined with traditional machine learning methods to distinguish land cover types via backscattering features \citep{orlikova2019land}, but their performance was limited by inherent coherent speckle noise. Subsequent deep learning-based studies have explored dedicated denoising modules, CNN-Transformer hybrid feature extraction structures, and statistical modeling of SAR data to alleviate the negative impact of speckle noise \citep{liu2022high,liu2019statistical}. Nevertheless, SAR imagery lacks the rich spectral information critical for fine-grained land cover differentiation, making it difficult to distinguish ground objects with similar geometric structures but different material properties based on SAR data.
+
+The inherent complementary limitations of single-modal optical and SAR data have driven the rapid development of cross-modal semantic segmentation technology. According to the stage of feature interaction, existing cross-modal segmentation methods can be divided into three mainstream technical paradigms: early fusion, late fusion, and hierarchical deep fusion. Early fusion integrates multimodal data at the input level via channel concatenation, which is simple to implement but easily loses the unique feature attributes of each modality and cannot handle large distribution differences between heterogeneous data. Late fusion trains independent segmentation networks for each modality and fuses the final prediction results via weighted summation or voting strategies \citep{hang2020classification}, which maintains the independence of modal feature learning but lacks deep cross-modal feature interaction and cannot fully mine complementary correlations between heterogeneous data. To address these limitations, hierarchical deep fusion has become the mainstream paradigm, which introduces cross-modal interaction in multiple stages of the encoder-decoder architecture. Early deep fusion methods used simple feature concatenation or element-wise summation, which readily amplify noise and artifacts inherent to each imaging modality \citep{hazirbas2017fusenet}, while subsequent studies introduced attention mechanisms and Transformer-based cross-attention to achieve adaptive selective fusion of complementary information \citep{chen2020bi,zhang2023cmx}. However, most of these general cross-modal fusion methods are designed for natural image scenarios such as autonomous driving and medical diagnosis, and do not take into account the unique imaging characteristics and application challenges of optical and SAR remote sensing imagery. When directly applied to optical-SAR land cover classification tasks, they cannot effectively handle the large heterogeneous difference between the two modalities, and the problem of sharp increase in computational overhead caused by multi-stage attention interaction is more prominent in high-resolution remote sensing imagery, resulting in suboptimal practical performance.
+
+\subsection{Current Progress and Unsolved Challenges}
+The fusion of optical and SAR imagery has become the core research direction for all-weather, high-precision land cover classification. 
+
+Symmetric fusion across modalities represents the earliest and most widely adopted technical route in this field. Such methods typically adopt a Siamese network structure with shared or symmetric parameters for dual-modal feature extraction, and apply identical feature interaction and fusion strategies to both optical and SAR data. Representative works include CFNet, which implements cross-scale symmetric fusion modules to integrate multi-level features from dual-modal branches \citep{kang2022cfnet}, CMFNet, a cross-modal multi-scale fusion network tailored for remote sensing semantic segmentation \citep{ma2022crossmodal}, and FTransUNet, which enhances cross-scale feature interaction between two modalities via multi-level transformer fusion \citep{ma2024multilevel}. However, these symmetric fusion methods rest on an implicit assumption that the two modalities share consistent key feature information and contribute equally to land cover classification. This assumption overlooks the fundamental differences in imaging mechanisms, data distribution, and feature attributes between optical and SAR data, limiting the model’s ability to fully mine the complementary features of the two modalities. More critically, symmetric fusion tends to amplify noise and artifacts inherent to each imaging modality during the fusion process, ultimately degrading the final classification performance.
+
+To address the limitations of symmetric fusion frameworks, adaptive asymmetric fusion tailored to the unique characteristics of each modality has been widely explored in recent years. Unlike symmetric approaches, these methods design differentiated feature extraction and interaction strategies for optical and SAR data, enabling adaptive mining and fusion of complementary information across heterogeneous modalities. The most representative work is ASANet proposed by \citet{zhang2024asanet}, which designs a semantic focusing module to calculate differential attention weights for optical and SAR branches respectively, and a cascade fusion module to realize adaptive feature selection and fusion from channel and spatial dimensions. This method achieves significant performance improvement over symmetric fusion methods, especially in cloud-cover scenarios, and constructs a high-quality PIE-RGB-SAR dataset with real cloud-cover regions for model evaluation. Other studies have also explored asymmetric fusion strategies such as optical-guided SAR feature enhancement and SAR-assisted optical cloud removal, which have improved the robustness of the model in adverse observation conditions to a certain extent \citep{xu2023multi}.
+
+Despite the remarkable progress achieved by existing research, there are still three core bottlenecks that have not been effectively solved, which hinder the practical deployment of optical-SAR fusion models. First, there is an inherent contradiction between fusion depth and computational efficiency. Most existing methods introduce cross-modal interaction in multiple shallow and middle stages of the encoder, which inevitably leads to a sharp increase in the computational overhead and parameter quantity of the model, making it difficult to meet the demand of lightweight and real-time deployment in on-board and edge computing scenarios. Second, the existing fusion strategies lack targeted design for the scenario of severe optical information loss under cloud cover, and adopt static feature interaction mechanisms that cannot realize adaptive information mining between modalities, resulting in a sharp drop in classification accuracy for cloud-susceptible land cover types. Third, the core fusion modules of existing methods are highly bound to the optical-SAR remote sensing scenario, and their cross-domain generalization ability is insufficient, which cannot be effectively extended to other cross-modal semantic segmentation tasks.
+
+To address the above three core bottlenecks, this paper proposes HarborNet, a lightweight cross-modal fusion network dedicated to optical-SAR land cover classification. We concentrate all cross-modal feature interactions at the deepest semantic bottleneck stage of the encoder to break the contradiction between fusion depth and computational efficiency, and design a pipeline to enhance the robustness of the model under adverse observation conditions. Extensive experiments validate that our method achieves state-of-the-art classification performance with superior inference efficiency, and exhibits strong cross-domain generalization ability.
+
+\section{Methodology}
+This chapter presents the full design and implementation of HarborNet, a lightweight cross-modal fusion network for pixel-wise land cover classification from paired optical and SAR imagery. HarborNet performs modality interaction primarily at the deepest encoder stage (S5), where the spatial resolution is reduced while high-level semantic representations are preserved. This design enables effective cross-modal fusion with minimal computational overhead. The fused representation is then passed to a lightweight decoder to produce the final dense prediction.
+
+\subsection{Core Network Architecture Design}
+\subsubsection{Dual-Stream Modality Encoder}
+Optical remote sensing imagery is acquired through passive sensing of reflected sunlight, providing abundant spectral and textural cues, whereas SAR relies on active coherent microwave illumination and measures backscattered signals that are informative for geometry and topography\iffalse
+去找一个参考文献
+\fi. Given the fundamentally different imaging mechanisms and data distributions of optical and SAR modalities, we adopt a dual-branch ResNet-50 encoder with independent parameters for the two modalities. Each branch performs hierarchical feature extraction and produces a four stage feature pyramid corresponding to the ResNet-50 outputs of layer1 to layer4 for later fusion.
+\subsubsection{Spatial Bottleneck Encoder (SBE)}
+The Spatial Bottleneck Encoder (SBE) serves as HarborNet’s dedicated module for cross-modal semantic fusion. We restrict cross-modal interaction to the S5 bottleneck of the encoder, enabling deep fusion at the most semantically abstract stage while keeping the overall computational footprint low.
+
+Restricting fusion to S5 is driven by both efficiency and representation considerations. 
+Transformer-style multi-head attention has a computational complexity of $O(n^2 d)$, where $n$ is the token count and $d$ the feature dimension; 
+Since $n$ increases with feature-map resolution, deploying attention at shallow, high-resolution stages quickly becomes the dominant cost. 
+Performing attention only at S5 keeps $n$ small, making global cross-modal interaction computationally practical. At the same time, S5 features capture high-level, global semantics, which is where cross-modal alignment is most meaningful: SAR-derived structural cues and optical spectral cues can be associated at the land-cover concept level rather than being forced into local, modality-specific correspondences. 
+Fine-grained spatial details need not be preserved through costly attention at the fusion stage, as they can be reintroduced by the lightweight decoder via skip connections and upsampling.
+
+To preserve both global semantics and spatially detailed cues in the fused S5 representation, SBE begins with a multi-scale projection and alignment step for the two modalities.For the optical branch, we aggregate the outputs from S3, S4, and S5 to exploit complementary cues along the encoder hierarchy. The S3 and S4 stages primarily capture detailed spectral information and texture patterns, whereas the S5 stage provides compact scene level semantic representations.Each feature map is first projected to a unified channel dimension using a $1\times1$ convolution.  We then downsample S3 and S4 to the S5 spatial resolution via average pooling, and concatenate the three aligned scales to form the multi-scale optical feature.For the SAR stream, we use only the S5 output and apply the same $1\times1$ projection. This design follows the imaging characteristics of SAR, where incorporating shallower stages typically provides limited additional information, and it keeps the fusion module lightweight while preserving the dominant structural cues. 
+Given the strong dependence of remote sensing interpretation on spatial layout, we also inject two dimensional sinusoidal positional encodings into the projected features prior to Transformer fusion to retain explicit location information.
+
+The SBE applies the same FusionBlock iteratively for three rounds. Each FusionBlock implements a cascaded attention pipeline with three stages, ordered as SAR cross-attention, self-attention, and multi-scale optical cross-attention. The three attention stages play complementary roles and progressively refine the fused representation.The three attention stages play complementary roles and progressively refine the fused representation. Concretely, the block first injects modality complementary structure from SAR into the optical stream, then consolidates the fused tokens with global context modeling, and subsequently retrieves fine optical evidence from a multi-scale optical memory to refine the representation.
+In the first stage, the projected optical S5 tokens act as queries, while the projected SAR S5 tokens provide keys and values. This allows the optical representation to selectively attend to SAR responses and absorb structural cues that are often more stable in challenging conditions. With positional encoding added to preserve spatial awareness, we compute:
+
+% 带自动编号的独立公式（常用在学术论文中）
+\begin{equation}
+F_1 = \text{MultiHeadCrossAttn}(Q=F_{\text{in}} + \text{PE}, K=S + \text{PE}, V=S)
+\end{equation}
+
+Having injected SAR guided structural information, the second stage performs self attention over $F_1$ to propagate long range dependencies and enforce globally consistent semantics across the scene:
+
+\begin{equation}
+F_2 = \text{MultiHeadSelfAttn}(Q=K=V=F_1)
+\end{equation}
+
+Operating at the S5 bottleneck keeps the token count small, so the self attention in this block enables global context propagation with limited additional cost. Building on the globally refined representation $F_2$, we then enrich the fused tokens with fine optical evidence by attending to aligned multi scale optical features. We denote this optical feature set by $O_{\text{ms}}$, constructed by projecting the optical features from stages S3, S4, and S5 to a common channel dimension and aligning them to the S5 spatial resolution before concatenation:
+
+\begin{equation}
+\begin{split}
+P_i &= \text{Conv}_{1\times1}(O_i), \quad i \in \{3,4,5\}, \\
+O_{\text{ms}} &= \text{Concat}\left(\text{Pool}(P_3), \text{Pool}(P_4), P_5\right),
+\end{split}
+\end{equation}
+
+where $\text{Pool}(\cdot)$ downsamples to the S5 spatial resolution. The globally refined tokens $F_2$ then query this memory via cross attention to retrieve detailed spectral and textural cues:
+
+\begin{equation}
+F_3 = \text{MultiHeadCrossAttn}(Q=F_2, \; K=O_{\text{ms}} + \text{PE}, \; V=O_{\text{ms}})
+\end{equation}
+
+This operation complements the SAR guided structural information with optical appearance cues, producing a more informative fused representation. The FusionBlock output is computed with an outer residual connection,
+
+\begin{equation}
+F_{\text{out}} = F_3 + F_{\text{in}},
+\end{equation}
+
+which preserves the incoming representation while allowing cross modal information to accumulate. Applying the same FusionBlock for three rounds progressively strengthens the fusion and yields the final fused S5 feature passed to the decoder.
+\subsubsection{Lightweight Hierarchical Decoder}
+With cross-modal interaction concentrated at the S5 bottleneck, the decoder is designed as a lightweight hierarchical reconstruction head that progressively restores spatial resolution and refines boundary details. It follows a top-down pathway that gradually restores the fused S5 features to the input resolution. To recover fine-grained spatial structures, intermediate decoder features are fused with spatially aligned encoder features from both Optical and SAR modalities via skip connections. These merged features are then refined with standard $3\times3$ convolutional layers — a lightweight design that integrates bottleneck-level semantic information with shallow spatial/spectral/textural cues from the dual-stream encoder. At the output resolution, a final $1\times1$ convolution maps the refined features to the land cover label space to generate per-pixel predictions.
+
+This design keeps the reconstruction stage intentionally simple, reduces overall computational complexity, and maintains a clear separation between bottleneck cross-modal fusion and spatial detail recovery.
+
+\subsection{Loss Function}
+Remote sensing land-cover datasets often exhibit severe class imbalance, which may bias optimization toward majority categories. In addition, deep neural networks can suffer from vanishing gradients during training, especially when supervision signals attenuate across depth. To address these issues, we design a unified objective that combines a main loss with an auxiliary loss.The main loss adopts joint supervision of pixel-wise Cross-Entropy (CE) loss and Dice loss, leveraging CE for standard dense classification while using Dice to alleviate imbalance by directly measuring the overlap between predicted and ground-truth distributions. The auxiliary supervision is applied at the output of the core SBE module by attaching an auxiliary classification head that upsamples the cross-modal fused $S5$ feature for an additional prediction, thereby providing stronger gradient signals and encouraging the SBE to learn more discriminative fused representations. 
+
+Given the predicted probability map $y_{\mathrm{pred}}$ and the ground-truth $y_{\mathrm{gt}}$,Cross-Entropy loss is defined as:
+\begin{equation}
+\mathcal{L}_{\mathrm{CE}}
+= -\frac{1}{HW}\sum_{h=1}^{H}\sum_{w=1}^{W}\sum_{c=1}^{C}
+y_{\mathrm{gt}}(h,w,c)\,\log\big(y_{\mathrm{pred}}(h,w,c)\big).
+\end{equation}
+To explicitly account for class imbalance, we further employ the Dice loss, which measures the overlap between predicted and ground-truth distributions:
+\begin{equation}
+\mathcal{L}_{\mathrm{Dice}}
+= 1-\frac{1}{C}\sum_{c=1}^{C}
+\frac{2\sum_{h,w} y_{\mathrm{gt}}(h,w,c)\,y_{\mathrm{pred}}(h,w,c)+\epsilon}
+{\sum_{h,w} y_{\mathrm{gt}}(h,w,c)+\sum_{h,w} y_{\mathrm{pred}}(h,w,c)+\epsilon}.
+\end{equation}
+Using these two terms, the main loss supervising the final output is formulated as:
+\begin{equation}
+\mathcal{L}_{\mathrm{main}}=\mathcal{L}_{\mathrm{CE}}+\mathcal{L}_{\mathrm{Dice}}.
+\end{equation}
+
+To provide supervision for the SBE module, we attach an auxiliary classification head at its output. Specifically, the head upsamples the cross-modal fused $S5$ feature to produce an auxiliary prediction, which is trained with the same composition:
+\begin{equation}
+\mathcal{L}_{\mathrm{aux}}=\mathcal{L}^{\mathrm{aux}}_{\mathrm{CE}}+\mathcal{L}^{\mathrm{aux}}_{\mathrm{Dice}}.
+\end{equation}
+The total training objective of HarborNet is then written as:
+\begin{equation}
+\mathcal{L}_{\mathrm{total}}=\mathcal{L}_{\mathrm{main}}+0.4\,\mathcal{L}_{\mathrm{aux}}.
+\end{equation}
+The coefficient $0.4$ is  preventing the auxiliary term from dominating optimization.
+$H$ and $W$ denote the height and width of the input image, respectively; $C$ is the number of land-cover categories. $y_{\mathrm{gt}}(h,w,c)\in\{0,1\}$ is the indicator for pixel $(h,w)$ belonging to class $c$, and $y_{\mathrm{pred}}(h,w,c)\in[0,1]$ is the predicted probability. 
+\section{Experimental}
+\subsection{Datasets}
+
+To comprehensively validate the proposed method in terms of task-specific performance in remote-sensing RGB--SAR fusion and general adaptability to cross-domain multimodal tasks, two complementary categories of datasets are selected for experimentation. Among them, the remote sensing RGB--SAR fusion datasets focus on the core task of land cover classification, covering diverse observation conditions including real cloud cover, simulated cloud cover and normal weather, so as to verify the effectiveness and robustness of the method in the target scenario. The cross-domain multimodal datasets are used to validate the universality of the proposed fusion mechanism by virtue of the differences in modal types and application scenarios. Both types of datasets have undergone unified and standardized preprocessing to ensure the fairness and objectivity of experimental comparisons, with detailed information presented as follows.
+
+\subsubsection{PIE-RGB-SAR}
+The PIE-RGB-SAR dataset is a RGB--SAR multimodal benchmark dataset proposed for land cover classification under real cloud cover conditions\cite{zhang2024asanet}, aiming to address the limitation that existing public RGB--SAR datasets lack samples collected under actual adverse observation conditions. Its study area is located in the Pearl River Delta of China, which is a representative region integrating urban and rural landscapes. It contains diverse land cover types, including urban buildings, transportation roads, natural water bodies, continuous forest areas, and cultivated farmland, thereby enabling a comprehensive evaluation of the model's classification adaptability across different ground objects. Regarding data sources, the RGB images are obtained from Google satellite data with an approximate spatial resolution of 0.5~m, containing abundant spectral and texture information of ground features. The SAR images are obtained from the ultra-fine stripe mode of the GaoFen-3 (GF-3) satellite with a spatial resolution of 3~m. This modality provides all-weather imaging capability and captures geometric characteristics of ground objects, since microwave signals can partially penetrate surface cover. Considering the time difference in the acquisition of RGB and SAR images leading to ground feature changes in some areas, the dataset takes RGB images as the primary annotation basis and SAR images as auxiliary verification to ensure the accuracy of ground truth labels. The PIE-RGB-SAR dataset is annotated into six land cover categories: urban, road, water, forest, farmland, and others. The others category includes bare land, scattered small structures, and other objects that cannot be reliably assigned to the first five classes, which helps reduce labeling ambiguity. The sample distribution of the dataset presents an imbalanced characteristic consistent with real remote sensing scenarios, with the specific proportion as follows: forest (42\%), urban (30\%), farmland (10\%), others (8\%), water (7\%), and road (3\%). A distinctive characteristic of the PIE-RGB-SAR dataset is the inclusion of regions with real cloud cover, rather than artificially simulated cloud or fog. This property is more consistent with adverse observation conditions encountered in practical remote sensing interpretation. It enables an effective evaluation of the model's ability to exploit complementary information from RGB and SAR data and to maintain robustness under cloud-related interference.
+
+\subsubsection{DDHR-SK}
+The DDHR-SK dataset is a public RGB-SAR multimodal benchmark for land cover classification \cite{ren2022dual}, dedicated to testing model performance when optical remote sensing images are affected by cloud and fog interference. The study area is located in Pohang, South Korea, which is a representative coastal region characterized by a mixture of urban and natural land cover types. This setting provides an appropriate test scenario for assessing the robustness of multimodal fusion models under atmospheric degradation in optical data.The RGB images of this dataset are acquired from GaoFen-2 (GF-2) satellite data, and artificial cloud and fog effects are added by the GNU Image Manipulation Program (GIMP) to simulate the imaging state of optical sensors under adverse weather conditions. The SAR images are obtained from Gaofen-3 (GF-3) satellite imagery and are resampled to a spatial resolution of 1 m to achieve geometric consistency and resolution alignment with the RGB images. In order to ensure the comparability of experimental results across datasets, the DDHR-SK dataset is annotated into five core land cover categories: urban, road, water, forest and farmland, which are highly consistent with the main classification categories of the PIE-RGB-SAR dataset. All RGB-SAR image pairs are cropped into 256×256 pixel sub-images with no invalid background, generating a total of 6173 valid samples. As a typical benchmark for cloud and fog interference simulation, this dataset can realize the controlled evaluation of model robustness under the condition of incomplete optical image information, which is an important supplement to the real cloud cover scene dataset.
+
+
+\subsubsection{WHU-OPT-SAR}
+The WHU-OPT-SAR dataset is a widely used, open-source RGB-SAR multimodal dataset for land cover classification \cite{li2022mcanet}, which is designed to verify model generalization across complex land cover scenes under clear weather with no optical obscuration. Its study area is in Hubei Province, China, covering a variety of landforms such as plains and hills, and including diverse ground objects such as large-scale cultivated farmland, concentrated urban construction land and scattered rural settlements. The diverse landscape features make it an ideal benchmark for testing the model's adaptive capacity across different geographical regions and its land cover classification performance. The RGB images are obtained from GaoFen-1 (GF-1) satellite imagery, while the SAR images are acquired from GaoFen-3 (GF-3) satellite imagery. Through preprocessing procedures such as resampling, both modalities are unified to a spatial resolution of 5 m. The original images of the WHU-OPT-SAR dataset are large-scale remote sensing images with a resolution of 5536$\times$3704 pixels, containing abundant contextual and spatial information about ground objects. In this study, the original images are cropped into 512$\times$512 pixel patches in order to preserve more fine-grained spatial details and to evaluate the model's feature extraction and fusion capability for large-scale remote sensing imagery. Building on standard land cover classification schemas, the dataset further refines the annotation system and sets seven classification categories: farmland, urban, village, water, forest, road and others. After standardized cropping and screening, the dataset has a total of 8800 valid samples. With the characteristics of large sample size, refined category division and diverse land cover types, the WHU-OPT-SAR dataset is a mainstream benchmark for testing the performance of RGB-SAR fusion models under normal observation conditions, which can effectively verify the adaptability of the proposed method to complex and diverse remote sensing scenes.
+
+\subsubsection{MFNET}
+The MFNet dataset is a classic public benchmark for RGB-D (RGB-Depth) multimodal semantic segmentation \cite{ha2017mfnet}, selected in this study to validate the cross-domain generalizability of the proposed fusion mechanism beyond the remote sensing field. MFNet covers representative indoor and outdoor scenes, including residential environments, urban street views, and natural landscapes.These scenes are fundamentally different from large-scale aerial remote sensing imaging scenarios, and act as a key testbed to verify the general applicability of the proposed method.The dataset features paired RGB and depth images captured synchronously, with an original resolution of 480$\times$640 pixels. The RGB modality delivers rich color and texture details of the scene, while the depth modality provides precise 3D spatial distance information of targets, forming a complementary feature paradigm consistent with the RGB-SAR combination in this study. The dataset is annotated into core semantic categories for general computer vision tasks, including ground, wall, furniture, plants, vehicles, and humans. Following the official protocol, the total 736 valid image pairs are split into a training set with full pixel-level annotations and an independent test set for unbiased model performance verification. Given its distinct modality combination and imaging scale relative to the remote sensing datasets, MFNet serves as a mainstream cross-domain benchmark for multimodal fusion algorithms. It enables an explicit assessment of whether the proposed fusion mechanism generalizes beyond RGB-SAR remote sensing tasks and remains effective across diverse multimodal fusion scenarios.
+
+
+\subsection{Experimental details} 
+In this study, three widely accepted metrics are adopted to quantitatively evaluate the land cover classification and semantic segmentation performance of all models, including Overall Accuracy (OA), mean Intersection over Union (mIoU), and Kappa coefficient. Let \( C \) be the total number of categories, \( N \) the total number of image pixels, and \( \text{TP}_i \), \( \text{FP}_i \), \( \text{FN}_i \) the true positive, false positive, and false negative pixels of category \( i \), respectively. The mathematical definitions of the three metrics are formulated as:
+\begin{align}
+\text{OA} &= \frac{\sum_{i=1}^{C} \text{TP}_i}{N}, \label{eq:oa} \\
+\text{mIoU} &= \frac{1}{C} \sum_{i=1}^{C} \frac{\text{TP}_i}{\text{TP}_i + \text{FP}_i + \text{FN}_i}, \label{eq:miou} \\
+\text{Kappa} &= \frac{\text{OA} - P_e}{1 - P_e}, \label{eq:kappa}
+\end{align}
+where \( P_e = \frac{1}{N^2} \sum_{i=1}^{C} (\text{TP}_i + \text{FP}_i)(\text{TP}_i + \text{FN}_i) \) denotes the expected chance agreement between the prediction and ground truth.
+In addition, Floating Point Operations (FLOPs), number of parameters, and Frames Per Second (FPS) are utilized to evaluate the computational complexity and inference efficiency of each model, verifying the balance between accuracy and inference speed of the proposed method.
+
+All experiments are implemented based on the PyTorch 1.12 deep learning framework, and conducted on a cluster of 24 NVIDIA A100 GPUs, each equipped with 80 GB of video memory. The AdamW optimizer is adopted with an initial learning rate of \( 1 \times 10^{-4} \), a batch size of 8, and a total of 200 training epochs. The model is validated on the validation set after each epoch, and the final reported metrics correspond to the checkpoint that achieves the best mIoU on the validation set. Standard data augmentation strategies are applied during training to mitigate overfitting. All results for the compared baseline models are obtained from our own strict reproduction, with the hyperparameter settings of each model strictly following the optimal configurations reported in their original publications. The backbone of the proposed method is built upon ResNet-50 \cite{he2016deep}, which is initialized with the official pre-trained weights on the ImageNet-1K dataset to accelerate model convergence and stabilize the training process. To ensure the fairness and objectivity of all comparative experiments, all models are trained and tested under an identical experimental environment, data preprocessing pipeline, and augmentation strategies across all datasets throughout the study.
+
+To quantitatively evaluate the segmentation performance and cross-domain generalizability of the proposed method, we conduct comparative experiments with mainstream multimodal semantic segmentation state-of-the-art (SOTA) methods across four datasets: three remote sensing RGB-SAR land cover classification datasets, and the MFNet RGB-Thermal cross-domain semantic segmentation dataset. For fair comparison and controlled variable analysis, the UPerNet method is adopted as the single modal baseline, tested on RGB-only and SAR-only inputs respectively, to quantitatively verify the necessity of RGB-SAR dual-modal fusion. All models are trained and tested under an identical experimental environment and unified experimental settings throughout the study, to ensure fair and unbiased comparison.
+
+The overall quantitative performance of all models on the three remote sensing datasets is summarized in Table 1. The proposed method achieves SOTA mIoU on two core challenging datasets: 78.88\% on the PIE-RGB-SAR dataset with real cloud cover, and 97.90\% on the DDHR-SK dataset with simulated cloud and fog interference. Meanwhile, it also reaches SOTA performance on the WHU-OPT-SAR dataset with high resolution land cover classification, with an mIoU of 56.53\%. In terms of inference efficiency, among all models with SOTA level classification accuracy, the proposed method achieves inference speed of 58.12 FPS with only 60M trainable parameters, which is 24.62 FPS faster than the Transformer-based SOTA baseline CMX, realizing a superior balance between classification accuracy and real-time inference efficiency. The detailed results for each category presented in Tables 2 to 4 further demonstrate that the proposed method yields significant performance gains on land cover categories prone to degradation under cloud-cover and targets with detailed classification, corroborating its strong robustness against interference and superior ability to capture detailed semantic features of ground objects.
+
+For cross-domain generalization validation on the MFNet dataset, the proposed method achieves an mIoU of 59.39\%, outperforming all 12 comparative multimodal fusion SOTA methods, as shown in Table 5. This result demonstrates that the core fusion mechanism designed in this study is not limited to the RGB-SAR remote sensing domain, but has universal applicability to different modal combinations and imaging scenarios.
+
+Extensive ablation studies are conducted to verify the contribution of each core component of the proposed method, with the results presented in Tables 6 and 7. The ablation results show that each module of the proposed method contributes to the final performance improvement, among which the multi-scale decoder has the most significant impact, with an 8.49\% mIoU drop on the PIE-RGB-SAR dataset when removed. The optimal number of Transformer fusion blocks is determined to be 3, which achieves the best balance between segmentation accuracy and computational cost. All ablation results fully validate the rationality and effectiveness of the proposed network design.
+
+\section{Results and Analysis}
+This section provides in-depth interpretation of the experimental results to validate the superiority, anti-interference robustness, cross-domain generalizability and design rationality of the proposed method, with all conclusions strictly supported by the quantitative data in Tables 1 to 7 and qualitative visualization results in Figures \ref{fig:korea} to \ref{fig:whu}. % 这里记得加上mfnet
+
+For the core task of RGB-SAR land cover classification under adverse observation conditions, the proposed method achieves state of the art performance on both datasets with cloud and fog interference, with an mIoU of 78.88\% on the PIE-RGB-SAR dataset with real cloud cover, and 97.90\% on the DDHR-SK dataset with simulated cloud and fog condition. The proposed framework achieves better results by integrating the complementary strengths of RGB and SAR modality data. Unlike conventional models that are largely dependent on optical imagery, our method captures a more robust set of semantic features, the proposed fusion framework demonstrates robust and reliable classification performance, even under conditions where optical data is significantly compromised or unavailable due to atmospheric interference.For land-cover categories most susceptible to cloud cover, such as water and farmland, the proposed method achieves significant IoU gains by using SAR imagery to supplement missing optical semantic information.For linear ground objects such as roads, the proposed method achieves an IoU of 94.62\% on the DDHR-SK dataset, which is 9.23 \% higher than the model CMX. This is because the multi-scale structure of the network effectively captures fine geometric features of roads from SAR data, which are barely affected by atmospheric interference, thus solving the common problem of road discontinuity and misclassification faced by most existing methods in adverse scenarios.
+
+On the WHU-OPT-SAR dataset with diverse landforms and detailed classification under normal weather, the proposed method also achieves state of the art performance with an mIoU of 56.53\%, and reaches the highest IoU on the village category among all comparative models. This demonstrates that the proposed method effectively captures subtle semantic differences between similar land cover types, and has strong generalization ability across different geographical regions. In terms of inference efficiency, among all models with state of the art level classification accuracy, the proposed method achieves the inference speed of 58.12 FPS with only 60M trainable parameters, which is 24.62 FPS faster than the Transformer based baseline CMX model. This result proves that the proposed method achieves the optimal balance between classification accuracy, model lightweightness and real-time inference efficiency, which is more suitable for time sensitive practical remote sensing applications.
+
+To further intuitively validate these quantitative performance advantages, we conduct qualitative visualization comparison on the three remote sensing datasets.For the PIE-RGB-SAR dataset with real cloud cover shown in Figure \ref{fig:korea}, most comparative methods show severe misclassification on water and farmland areas covered by clouds, with obvious noise and broken segmentation boundaries. In contrast, the proposed method effectively suppresses cloud interference, and generates complete and accurate segmentation results for affected areas. For the DDHR-SK dataset with simulated cloud and fog interference shown in Figure \ref{fig:pie}, comparative methods present serious discontinuity and missing detection on road targets, and fail to distinguish the boundary between urban areas and farmland under severe optical degradation. The proposed method maintains clear and continuous segmentation of linear road targets, and achieves accurate classification for all land cover categories even with severe optical information loss. On the WHU-OPT-SAR dataset shown in Figure \ref{fig:whu}, comparative methods cannot effectively distinguish between urban and village categories with similar semantic features, leading to extensive misclassification. The proposed method accurately captures the subtle differences between these two categories, and generates segmentation results highly consistent with the ground truth.
+
+Beyond the target remote sensing land-cover classification task, we further verify the universal applicability of the proposed fusion mechanism via cross-domain validation on the MFNet RGB-Thermal semantic segmentation dataset. The proposed method achieves an mIoU of 59.39\% on this dataset, outperforming all 12 comparative mainstream multimodal fusion methods. This result confirms that the core fusion framework designed in this study is not a scenario specific design limited to RGB-SAR remote sensing tasks. Instead, it focuses on the universal complementary relationship between dual modalities, and effectively captures and fuses complementary information from different modal combinations and imaging scales. This strong cross-domain generalizability expands the application scope of the proposed method, and further proves the universality and advancement of the designed fusion mechanism.
+
+
+
+
+To further interpret the root cause of the performance advantages and verify the rationality of each core component design, we conduct extensive ablation studies. The results show that each module of the proposed method contributes to the final performance improvement. Among them, the multi- scale decoder is confirmed to be the core component of the model, as removing it leads to an 8.49\% mIoU drop on the PIE-RGB-SAR dataset, a 3.82\% mIoU drop on the DDHR-SK dataset, and a 9.13\% mIoU drop on the MFNet dataset. This is because ground objects in both remote sensing images and general semantic segmentation scenes have large differences in spatial scale, and the multi scale structure captures features of different sizes simultaneously, which is critical for comprehensive and accurate classification performance. The analysis of different numbers of Transformer fusion blocks shows that the model with 3 blocks achieves the optimal balance between classification accuracy and computational complexity. Too few blocks cannot complete sufficient cross modal feature alignment, while too many blocks caused redundant computation and overfitting risk, which validates the rationality of our design choice. In addition, the proposed concatenation fusion strategy outperforms the widely used gate fusion mechanism on all four datasets, which further verifies the superiority of our fusion design in capturing and integrating complementary features from different modalities.
+
+
+
+
+
+
+
+
+
+
+
+
+% 你提供的可视化图片代码，已同步修正格式，无编译错误
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{fig/korea.pdf}
+    \vspace{0.3em}
+    \includegraphics[width=1.05\textwidth]{fig/legend_pie.png}
+    \caption{Qualitative comparison on the PIE-RGB-SAR dataset.}
+    \label{fig:korea}
+\end{figure*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{fig/pie.pdf}
+    \vspace{0.3em}
+    \includegraphics[width=1.05\textwidth]{fig/legend_ddhr.png}
+    \caption{Qualitative comparison on the DDHR-SK dataset.}
+    \label{fig:pie}
+\end{figure*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{fig/whu.pdf}
+    \vspace{0.3em}
+    \includegraphics[width=1.05\textwidth]{fig/legend_whu.png}
+    \caption{Qualitative comparison on the WHU-OPT-SAR dataset.}
+    \label{fig:whu}
+\end{figure*}
+
+
+
+\definecolor{lightgreen}{RGB}{255,250,220}
+\begin{table*}[t]
+    \centering
+    \caption{Comparison with State-of-the-Art Methods on Multi-Modal Semantic Segmentation. \textbf{Bold} indicates the best, and \underline{Underline} indicates the second best. $\downarrow$ means lower is better and $\uparrow$ means higher is better.}
+    \label{tab:comparison}
+    \setlength{\tabcolsep}{8pt}
+    \resizebox{\textwidth}{!}{%
+    \begin{tabular}{l|cc|c|ccc}
+    \toprule
+    \multirow{2}{*}{\textbf{Model}} & \textbf{FLOPs} & \textbf{Parameter} & \textbf{Speed} & \multicolumn{3}{c}{\textbf{mIoU}} \\
+    & \textbf{G$\downarrow$} & \textbf{M$\downarrow$} & \textbf{FPS$\uparrow$} & \textbf{PIE-RGB-SAR$\uparrow$} & \textbf{DDHR-SK$\uparrow$} & \textbf{WHU-OPT-SAR$\uparrow$} \\
+    \midrule
+    FuseNet & 66 & \textbf{55} & \textbf{88.8} & 60.62 & 48.87 & 38.01 \\
+    SA-Gate & 46 & 121 & 34.9 & 73.84 & 90.89 & 53.17 \\
+    AFNet & 65 & 356 & 35.9 & 76.27 & 91.11 & 53.57 \\
+    CMFNet & 77 & 104 & 21.6 & 76.31 & 89.79 & 53.72 \\
+    CMX & \textbf{15} & 67 & 33.5 & 77.10 & 94.32 & \underline{55.68} \\
+    FTransUNet & 70 & 203 & 20.7 & 75.72 & 87.64 & 54.47 \\
+    ASANet & \underline{25} & 82 & 48.7 & \underline{78.31} & \underline{94.48} & \underline{56.11} \\
+    \midrule
+    \rowcolor{lightgreen}
+    \textbf{Ours} & 76 & \underline{60} & \underline{58.12} & \textbf{78.88} & \textbf{97.90} & \textbf{56.53} \\
+    \bottomrule
+    \end{tabular}%
+    }
+\end{table*}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\definecolor{darkgreen}{RGB}{0, 150, 0}
+\definecolor{lightgreen}{RGB}{255,250,220}
+\begin{table*}[ht]
+    \centering
+    \caption{Metrics Results (\%) for Different Methods on PIE-RGB-SAR Dataset. \textbf{Bold} indicates the best, and \underline{Underline} indicates the second best (all metrics $\uparrow$).}
+    \vspace{-4pt}
+    \label{tab:pie-rgb-sar}
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.0}
+    \resizebox{2.1\columnwidth}{!}{%
+    \begin{tabular}{l|cc|ccc|cccccc}
+    \toprule
+    & \multicolumn{2}{c|}{\textbf{Modality}} & & & & \multicolumn{6}{c}{\textbf{IoU}} \\
+    \textbf{Model} & \textbf{RGB} & \textbf{SAR} & \textbf{Kappa$\uparrow$} & \textbf{OA$\uparrow$} & \textbf{mIoU$\uparrow$} & \textbf{City$\uparrow$} & \textbf{Road$\uparrow$} & \textbf{Water$\uparrow$} & \textbf{Forest$\uparrow$} & \textbf{Farmland$\uparrow$} & \textbf{Other$\uparrow$} \\
+    \midrule
+    UPerNet & \checkmark & & 84.13 & 88.84 & 76.90 & 81.77 & \underline{60.53} & 75.62 & 82.15 & 64.40 & 97.27 \\
+    UPerNet & & \checkmark & 74.16 & 83.82 & 66.73 & 75.57 & 33.69 & 70.61 & 75.76 & 49.04 & 95.73 \\
+    FuseNet & \checkmark & \checkmark & 70.79 & 79.89 & 60.62 & 70.56 & 34.47 & 60.41 & 71.01 & 29.93 & 97.31 \\
+    SA-Gate & \checkmark & \checkmark & 82.24 & 87.59 & 73.84 & 80.64 & 52.93 & 71.03 & 80.37 & 60.95 & 97.11 \\
+    AFNet & \checkmark & \checkmark & 83.95 & 88.71 & 76.27 & 81.90 & 58.30 & 75.03 & 82.10 & 64.06 & 96.34 \\
+    CMFNet & \checkmark & \checkmark & 83.99 & 88.74 & 76.31 & 82.33 & 57.46 & 77.28 & 82.06 & 61.76 & 96.96 \\
+    CMX & \checkmark & \checkmark & 84.60 & 89.18 & 77.10 & 82.41 & 59.19 & 75.88 & 82.73 & 65.22 & 97.06 \\
+    FTransUNet & \checkmark & \checkmark & 83.53 & 88.38 & 75.72 & 81.86 & 56.66 & 77.01 & 81.67 & 59.91 & 97.21 \\
+    ASANet & \checkmark & \checkmark & \underline{85.27} & \underline{89.64} & \underline{78.31} & \underline{82.85} & \textbf{61.80} & \underline{77.83} & \underline{83.27} & \underline{66.75} & \underline{97.32} \\
+    \midrule
+    \rowcolor{lightgreen}
+    \textbf{Ours} & \checkmark & \checkmark & \textbf{86.18} & \textbf{90.17} & \textbf{78.88} & \textbf{83.24} & 60.14 & \textbf{79.60} & \textbf{84.26} & \textbf{68.14} & \textbf{97.91} \\
+    \bottomrule
+    \end{tabular}%
+    }
+\end{table*}
+% coco
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+\definecolor{darkgreen}{RGB}{0, 150, 0}
+\definecolor{lightgreen}{RGB}{255,250,220}
+
+\begin{table*}[ht]
+    \centering
+    \caption{Metrics Results (\%) for Different Methods on DDHR-SK Dataset. \textbf{Bold} indicates the best, and \underline{Underline} indicates the second best (all metrics $\uparrow$).}
+    \vspace{-4pt}
+    \label{tab:ddhr-sk}
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.0}
+    \resizebox{2.0\columnwidth}{!}{%
+    \begin{tabular}{l|cc|ccc|ccccc}
+    \toprule
+    & \multicolumn{2}{c|}{\textbf{Modality}} & & & & \multicolumn{5}{c}{\textbf{IoU}} \\
+    \textbf{Model} & \textbf{RGB} & \textbf{SAR} & \textbf{Kappa$\uparrow$} & \textbf{OA$\uparrow$} & \textbf{mIoU$\uparrow$} & \textbf{City$\uparrow$} & \textbf{Road$\uparrow$} & \textbf{Forest$\uparrow$} & \textbf{Water$\uparrow$} & \textbf{Farmland$\uparrow$} \\
+    \midrule
+    UPerNet & \checkmark & & 95.39 & 96.74 & 91.42 & 95.09 & 78.68 & 92.22 & 99.15 & 91.99 \\
+    UPerNet & & \checkmark & 92.40 & 94.63 & 85.72 & 92.79 & 64.70 & 88.10 & 98.30 & 84.74 \\
+    FuseNet & \checkmark & \checkmark & 60.31 & 73.62 & 48.87 & 64.00 & 1.76 & 47.80 & 89.43 & 41.35 \\
+    SA-Gate & \checkmark & \checkmark & 95.28 & 96.66 & 90.89 & 95.20 & 76.65 & 92.36 & 99.09 & 91.17 \\
+    AFNet & \checkmark & \checkmark & 95.27 & 96.65 & 91.11 & 95.32 & 78.91 & 92.14 & 98.76 & 90.42 \\
+    CMFNet & \checkmark & \checkmark & 94.52 & 96.12 & 89.79 & 94.58 & 76.07 & 90.91 & 98.7 & 88.68 \\
+    CMX & \checkmark & \checkmark & 97.09 & 97.94 & 94.32 & 96.95 & \underline{85.39} & 95.12 & 99.46 & 94.69 \\
+    FTransUNet & \checkmark & \checkmark & 93.12 & 95.14 & 87.64 & 93.07 & 71.67 & 88.71 & 98.2 & 86.62 \\
+    ASANet & \checkmark & \checkmark & \underline{97.22} & \underline{98.03} & \underline{94.48} & \underline{97.04} & 85.36 & \underline{95.47} & \underline{99.49} & \underline{95.03} \\
+    \midrule
+    \rowcolor{lightgreen}
+    \textbf{Ours} & \checkmark & \checkmark & \textbf{98.94} & \textbf{99.25} & \textbf{97.90} & \textbf{98.82} & \textbf{94.62} & \textbf{98.31} & \textbf{99.84} & \textbf{97.92} \\
+    \bottomrule
+    \end{tabular}%
+    }
+\end{table*}
+
+
+\definecolor{darkgreen}{RGB}{0, 150, 0}
+\definecolor{lightgreen}{RGB}{255,250,220}
+\begin{table*}[ht]
+    \centering
+    \caption{Metrics Results (\%) for Different Methods on WHU-OPT-SAR Dataset. \textbf{Bold} indicates the best, and \underline{Underline} indicates the second best (all metrics $\uparrow$).}
+    \vspace{-4pt}
+    \label{tab:whu-opt-sar}
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.0}
+    \resizebox{2.1\columnwidth}{!}{%
+    \begin{tabular}{l|cc|ccc|ccccccc}
+    \toprule
+    & \multicolumn{2}{c|}{\textbf{Modality}} & & & & \multicolumn{7}{c}{\textbf{IoU}} \\
+    \textbf{Model} & \textbf{RGB} & \textbf{SAR} & \textbf{Kappa$\uparrow$} & \textbf{OA$\uparrow$} & \textbf{mIoU$\uparrow$} & \textbf{City$\uparrow$} & \textbf{Village$\uparrow$} & \textbf{Water$\uparrow$} & \textbf{Road$\uparrow$} & \textbf{Forest$\uparrow$} & \textbf{Farmland$\uparrow$} & \textbf{Other$\uparrow$} \\
+    \midrule
+    UPerNet & \checkmark & & 76.13 & 84.36 & 55.84 & \underline{56.80} & \underline{49.32} & 64.56 & 41.88 & 83.70 & 69.95 & \underline{24.70} \\
+    UPerNet & & \checkmark & 69.96 & 80.59 & 48.42 & 55.31 & 35.74 & 56.95 & 28.85 & 80.76 & 62.76 & 18.58 \\
+    FuseNet & \checkmark & \checkmark & 65.67 & 77.67 & 38.01 & 27.94 & 36.19 & 49.35 & 13.84 & 79.55 & 59.19 & 00.00 \\
+    SA-Gate & \checkmark & \checkmark & 74.13 & 83.13 & 53.17 & 53.28 & 47.39 & 62.14 & 39.19 & 82.20 & 68.05 & 19.93 \\
+    AFNet & \checkmark & \checkmark & 74.96 & 83.69 & 53.57 & 54.01 & 46.93 & 62.84 & 39.41 & 83.03 & 69.06 & 19.74 \\
+    CMFNet & \checkmark & \checkmark & 75.14 & 83.76 & 53.72 & 55.36 & 48.45 & 62.95 & 37.91 & 83.13 & 68.93 & 19.25 \\
+    CMX & \checkmark & \checkmark & 76.15 & 84.36 & 55.68 & 56.20 & 49.02 & 65.03 & 41.03 & 83.72 & \underline{69.95} & \textbf{24.79} \\
+    FTransUNet & \checkmark & \checkmark & 75.47 & 83.92 & 54.47 & 55.85 & 48.48 & 63.86 & 39.52 & 83.25 & 69.44 & 20.87 \\
+    ASANet & \checkmark & \checkmark & \underline{76.43} & \underline{84.56} & \underline{56.11} & 56.79 & 49.17 & \underline{65.28} & \textbf{42.72} & \underline{83.89} & \textbf{70.33} & 24.59 \\
+    \midrule
+    \rowcolor{lightgreen}
+    \textbf{Ours} & \checkmark & \checkmark & \textbf{76.86} & \textbf{85.38} & \textbf{56.53} & \textbf{62.10} & \textbf{50.66} & \textbf{67.83} & \underline{42.65} & \textbf{84.97} & 69.06 & 11.43 \\
+    \bottomrule
+    \end{tabular}%
+    }
+\end{table*}
+
+
+
+\definecolor{darkgreen}{RGB}{0, 150, 0}
+\definecolor{lightgreen}{RGB}{255,250,220}
+\begin{table*}[ht]
+    \centering
+    \caption{Metrics Results (\%) for Different Methods on MFNet Dataset. \textbf{Bold} indicates the best, and \underline{Underline} indicates the second best (all metrics $\uparrow$).}
+    \vspace{-4pt}
+    \label{tab:mfnet}
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.0}
+    \resizebox{2.1\columnwidth}{!}{%
+    \begin{tabular}{l|cc|ccccccccc|c}
+    \toprule
+    & \multicolumn{2}{c|}{\textbf{Modality}} & \multicolumn{9}{c|}{\textbf{IoU}} & \\
+    \textbf{Methods} & \textbf{RGB} & \textbf{Thermal} & \textbf{Bkg$\uparrow$} & \textbf{Car$\uparrow$} & \textbf{Person$\uparrow$} & \textbf{Bike$\uparrow$} & \textbf{Curve$\uparrow$} & \textbf{C. Stop$\uparrow$} & \textbf{Guard.$\uparrow$} & \textbf{Cone$\uparrow$} & \textbf{Bump$\uparrow$} & \textbf{mIoU$\uparrow$} \\
+    \midrule
+    LRRNet~\cite{lrrnet} & \checkmark & \checkmark & 98.06 & 87.83 & 71.95 & 61.46 & 43.38 & 26.76 & 4.44 & 48.63 & 50.79 & 54.81 \\
+    DDFM~\cite{ddfm} & \checkmark & \checkmark & 98.00 & 86.95 & 71.71 & 63.14 & 40.56 & 31.14 & \textbf{9.52} & 53.57 & 43.21 & 55.31 \\
+    KDFuse~\cite{kdfuse} & \checkmark & \checkmark & 98.17 & 87.79 & 72.97 & 64.05 & 46.03 & 22.39 & 5.17 & 50.12 & 50.37 & 55.23 \\
+    TDFusion~\cite{tdfusion} & \checkmark & \checkmark & 98.13 & \underline{88.81} & 71.89 & 64.97 & 45.46 & 29.46 & 3.29 & 53.69 & 32.85 & 54.28 \\
+    SDNet~\cite{sdnet} & \checkmark & \checkmark & 98.06 & 88.59 & 73.28 & 64.75 & 44.78 & 29.44 & 3.94 & \underline{55.62} & 51.97 & 56.71 \\
+    U2Fusion~\cite{u2fusion} & \checkmark & \checkmark & 98.06 & 87.13 & 70.29 & 64.60 & 40.17 & \underline{35.88} & 0.08 & 50.29 & 48.63 & 55.01 \\
+    DeFusion~\cite{defusion} & \checkmark & \checkmark & 98.10 & 87.69 & 72.81 & \underline{65.61} & 45.86 & 23.93 & 4.18 & 51.94 & 42.49 & 54.73 \\
+    SwinFusion~\cite{swinfusion} & \checkmark & \checkmark & 98.11 & 87.75 & 72.80 & 64.73 & \underline{46.28} & 29.59 & 6.68 & 50.76 & 46.40 & 55.90 \\
+    TC-MoA~\cite{tcmoa} & \checkmark & \checkmark & 98.16 & 88.56 & 72.51 & 65.38 & 43.76 & 31.27 & 6.34 & 51.11 & 53.26 & 56.71 \\
+    GIFNet~\cite{gifnet} & \checkmark & \checkmark & 98.10 & 88.12 & 70.94 & 64.22 & 36.78 & 32.30 & \underline{8.41} & 55.37 & \underline{54.32} & 56.51 \\
+    CCF~\cite{ccf} & \checkmark & \checkmark & 97.95 & 88.17 & 72.12 & 63.26 & 42.08 & 31.89 & 0.28 & 46.55 & 44.10 & 54.05 \\
+    Mask-DiFuser~\cite{maskdifuser} & \checkmark & \checkmark & \underline{98.21} & 88.25 & \underline{74.30} & 64.98 & 45.42 & 34.24 & 6.95 & 53.93 & 52.89 & \underline{57.69} \\
+    \midrule
+    \rowcolor{lightgreen}
+    \textbf{Ours} & \checkmark & \checkmark & \textbf{98.26} & \textbf{89.69} & \textbf{74.69} & \textbf{66.39} & \textbf{47.19} & \textbf{37.20} & 3.54 & \textbf{58.12} & \textbf{59.40} & \textbf{59.39} \\
+    \bottomrule
+    \end{tabular}%
+    }
+\end{table*}
+
+
+
+\begin{table*}[t]
+    \centering
+    \caption{
+        \textbf{Ablation studies on the Korea and PIE-RGB-SAR datasets.} We evaluate the contribution of individual components ($\mathcal{F}_{concat}, \mathcal{D}_{ms}, \mathcal{F}_{trans}, \mathcal{H}_{aux}$) and the number of Transformer Fusion Blocks ($N_{block}$). The \textbf{best} performance is highlighted in bold, and the \underline{second-best} is underlined.}
+    \vspace{0.5em}
+    \resizebox{1.0\linewidth}{!}{\begin{tabular}{l|cccc|c|ccc|ccc}
+    \toprule
+    & & & & & & \multicolumn{3}{c|}{\textbf{Korea Dataset}} & \multicolumn{3}{c}{\textbf{PIE-RGB-SAR Dataset}} \\
+    Method & $\mathcal{F}_{concat}$ & $\mathcal{D}_{ms}$ & $\mathcal{F}_{trans}$ & $\mathcal{H}_{aux}$ & $N_{block}$ & mIoU (\%) & OA (\%) & Kappa (\%) & mIoU (\%) & OA (\%) & Kappa (\%) \\
+    \midrule
+    \textbf{Ours (Full)} & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ & 3 & \textbf{97.90} & \textbf{99.25} & \textbf{98.94} & \textbf{78.88} & \textbf{90.17} & \textbf{86.18} \\
+    \midrule
+    \textit{Component Ablation:} & & & & & & & & & & & \\
+    w/o Concat Fusion & $\times$ & $\checkmark$ & $\checkmark$ & $\checkmark$ & 3 & 97.44 & 99.11 & 98.74 & 78.35 & 89.86 & 85.76 \\
+    w/o Multi-scale Decoder & $\checkmark$ & $\times$ & $\checkmark$ & $\checkmark$ & 3 & 94.08 & 98.01 & 97.18 & 70.39 & 86.55 & 81.10 \\
+    w/o Transformer Fusion & $\checkmark$ & $\checkmark$ & $\times$ & $\checkmark$ & -- & 97.34 & 99.02 & 98.62 & 78.12 & 89.74 & 85.59 \\
+    w/o Auxiliary Head & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\times$ & 3 & \underline{97.50} & \underline{99.12} & \underline{98.76} & 78.53 & 89.98 & 85.92 \\
+    \midrule
+    \textit{Block Depth Analysis:} & & & & & & & & & & & \\
+    Shallow Fusion ($N$=1) & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ & 1 & 97.47 & 99.10 & 98.73 & 78.38 & 89.91 & 85.83 \\
+    Deep Fusion ($N$=6) & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ & 6 & 97.46 & 99.11 & 98.75 & \underline{78.66} & \underline{90.09} & \underline{86.08} \\
+    \midrule
+    \textit{Alternative Strategy:} & & & & & & & & & & & \\
+    w/ Gate Fusion & Gate & $\checkmark$ & $\checkmark$ & $\checkmark$ & 3 & 97.24 & 99.02 & 98.61 & 78.49 & 89.85 & 85.76 \\
+    \bottomrule
+    \end{tabular}}
+    \label{tab:ablation_korea_pie}
+    \vspace{-1em}
+\end{table*}
+
+
+\begin{table*}[t]
+    \centering
+    \caption{
+        \textbf{Ablation studies on the WHU-OPT-SAR and MFNet datasets.} We evaluate the contribution of individual components ($\mathcal{F}_{concat}, \mathcal{D}_{ms}, \mathcal{F}_{trans}, \mathcal{H}_{aux}$) and the number of Transformer Fusion Blocks ($N_{block}$). The \textbf{best} performance is highlighted in bold, and the \underline{second-best} is underlined.}
+    \vspace{0.5em}
+    \resizebox{1.0\linewidth}{!}{\begin{tabular}{l|cccc|c|ccc|ccc}
+    \toprule
+    & & & & & & \multicolumn{3}{c|}{\textbf{WHU-OPT-SAR}} & \multicolumn{3}{c}{\textbf{MFNet}} \\
+    Method & $\mathcal{F}_{concat}$ & $\mathcal{D}_{ms}$ & $\mathcal{F}_{trans}$ & $\mathcal{H}_{aux}$ & $N_{block}$ & mIoU (\%) & OA (\%) & Kappa (\%) & mIoU (\%) & OA (\%) & Kappa (\%) \\
+    \midrule
+    \textbf{Ours (Full)} & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ & 3 & \textbf{55.53} & \textbf{85.38} & \textbf{76.86} & \textbf{59.39} & \underline{98.20} & \underline{86.96} \\
+    \midrule
+    \textit{Component Ablation:} & & & & & & & & & & & \\
+    w/o Concat Fusion & $\times$ & $\checkmark$ & $\checkmark$ & $\checkmark$ & 3 & \underline{55.31} & \underline{85.32} & \underline{76.72} & \underline{59.09} & 98.20 & 86.89 \\
+    w/o Multi-scale Decoder & $\checkmark$ & $\times$ & $\checkmark$ & $\checkmark$ & 3 & 49.72 & 82.86 & 72.68 & 50.26 & 97.18 & 80.42 \\
+    w/o Transformer Fusion & $\checkmark$ & $\checkmark$ & $\times$ & $\checkmark$ & -- & 54.49 & 84.92 & 76.08 & 58.14 & \textbf{98.25} & \textbf{87.10} \\
+    w/o Auxiliary Head & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\times$ & 3 & 55.13 & 85.11 & 76.39 & 57.64 & 98.19 & 86.76 \\
+    \midrule
+    \textit{Block Depth Analysis:} & & & & & & & & & & & \\
+    Shallow Fusion ($N$=1) & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ & 1 & 55.20 & 85.13 & 76.42 & 57.75 & 98.16 & 86.68 \\
+    Deep Fusion ($N$=6) & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ & 6 & 54.50 & 84.94 & 76.12 & 57.23 & 98.17 & 86.68 \\
+    \midrule
+    \textit{Alternative Strategy:} & & & & & & & & & & & \\
+    w/ Gate Fusion & Gate & $\checkmark$ & $\checkmark$ & $\checkmark$ & 3 & 55.28 & 85.29 & 76.69 & 57.88 & 98.17 & 86.69 \\
+    \bottomrule
+    \end{tabular}}
+    \label{tab:ablation_whu_mfnet}
+    \vspace{-1em}
+\end{table*}
+%% Loading bibliography style file
+%\bibliographystyle{model1-num-names}
+% 说明：本项目仅包含 cas-model2-names.bst（没有 cas-model2-names-unsrt.bst）
+\bibliographystyle{cas-model2-names}
+
+% Loading bibliography database
+\bibliography{cas-refs} % 保留模板原有bib文件加载，无需修改
+
+\bibitem{araya2018monitoring}
+Araya-López, R.A., Lopatin, J., Fassnacht, F.E., Hernández, H.J., 2018. Monitoring andean high altitude wetlands in central Chile with seasonal optical data: A comparison between worldview-2 and sentinel-2 imagery. ISPRS J. Photogramm. Remote Sens. 145, 213–224.
+
+\bibitem{cao2023large}
+Cao, Z., Jiang, L., Yue, P., Gong, J., Hu, X., Liu, S., Tan, H., Liu, C., Shangguan, B., Yu, D., 2023. A large scale training sample database system for intelligent interpretation of remote sensing imagery. Geo-Spatial Inf. Sci. 1–20.
+
+\bibitem{chen2020bi}
+Chen, X., Lin, K.Y., Wang, J., Wu, W., Qian, C., Li, H., Zeng, G., 2020. Bi-directional cross-modality feature propagation with separation-and-aggregation gate for RGB-D semantic segmentation. In: European Conference on Computer Vision (ECCV). Springer, Cham, pp. 561–577.
+
+\bibitem{guo2018semantic}
+Guo, Z., Shengoku, H., Wu, G., Chen, Q., Yuan, W., Shi, X., Shao, X., Xu, Y., Shibasaki, R., 2018. Semantic segmentation for urban planning maps based on U-net. In: 2018 IEEE International Geoscience and Remote Sensing Symposium (IGARSS). IEEE, Valencia, Spain, pp. 6187–6190.
+
+\bibitem{hang2020classification}
+Hang, R., Li, Z., Ghamisi, P., Hong, D., Xia, G., Liu, Q., 2020. Classification of hyperspectral and LiDAR data using coupled CNNs. IEEE Trans. Geosci. Remote Sens. 58 (7), 4939–4950.
+
+\bibitem{hazirbas2017fusenet}
+Hazirbas, C., Ma, L., Domokos, C., Cremers, D., 2017. Fusenet: Incorporating depth into semantic segmentation via fusion-based cnn architecture. In: 13th Asian Conference on Computer Vision (ACCV). Springer, Taipei, Taiwan, pp. 213–228.
+
+\bibitem{he2014enhanced}
+He, T., Sun, Y.J., Xu, J.D., Wang, X.J., Hu, C.R., 2014. Enhanced land use/cover classification using support vector machines and fuzzy k-means clustering algorithms. J. Appl. Remote Sens. 8 (1), 083636.
+
+\bibitem{kang2022cfnet}
+Kang, W., Xiang, Y., Wang, F., You, H., 2022. CFNet: A cross fusion network for joint land cover classification using optical and SAR images. IEEE J. Sel. Top. Appl. Earth Obs. Remote Sens. 15, 1562–1574.
+
+\bibitem{kazakeviciute2020assessment}
+Kazakeviciute-Januskeviciene, G., Janusonis, E., Bausys, R., Limba, T., Kiskis, M., 2020. Assessment of the segmentation of RGB remote sensing images: a subjective approach. Remote Sens. 12 (24), 4152.
+
+\bibitem{li2014monitoring}
+Li, Z., Jiao, Q., Liu, L., Tang, H., Liu, T., 2014. Monitoring geologic hazards and vegetation recovery in the Wenchuan earthquake region using aerial photography. ISPRS Int. J. Geo-Inf. 3 (1), 368–390.
+
+\bibitem{li2022deep}
+Li, J., Hong, D., Gao, L., Yao, J., Zheng, K., Zhang, B., Chanussot, J., 2022. Deep learning in multimodal remote sensing data fusion: A comprehensive review. Int. J. Appl. Earth Obs. Geoinf. 112, 102926.
+
+\bibitem{li2022land}
+Li, R., Zheng, S., Duan, C., Wang, L., Zhang, C., 2022. Land cover classification from remote sensing images based on multi-scale fully convolutional network. Geo-Spatial Inf. Sci. 25 (2), 278–294.
+
+\bibitem{liu2019statistical}
+Liu, X., He, C., Zhang, Q., Liao, M., 2019. Statistical convolutional neural network for land-cover classification from SAR images. IEEE Geosci. Remote Sens. Lett. 17 (9), 1548–1552.
+
+\bibitem{liu2022high}
+Liu, X., Wu, Y., Liang, W., Cao, Y., Li, M., 2022. High resolution SAR image classification using global-local network structure based on vision transformer and CNN. IEEE Geosci. Remote Sens. Lett. 19, 1–5.
+
+\bibitem{lu2021geological}
+Lu, C., 2021. Geological Hazards Detection and Deformation Analysis in Mountainous Areas of Guizhou Based on Space-borne InSAR Technology. Ph.D. Dissertation, Wuhan University, Wuhan, China.
+
+\bibitem{ma2017review}
+Ma, X., Wu, P., Wu, Y., Shen, H., 2017. A review on recent developments in fully polarimetric SAR image despeckling. IEEE J. Sel. Top. Appl. Earth Obs. Remote Sens. 11 (3), 743–758.
+
+\bibitem{ma2022crossmodal}
+Ma, X., Zhang, X., Pun, M.O., 2022. A crossmodal multiscale fusion network for semantic segmentation of remote sensing data. IEEE J. Sel. Top. Appl. Earth Obs. Remote Sens. 15, 3463–3474.
+
+\bibitem{ma2024multilevel}
+Ma, X., Zhang, X., Pun, M.O., Liu, M., 2024. A multilevel multimodal fusion transformer for remote sensing semantic segmentation. IEEE Trans. Geosci. Remote Sens.
+
+\bibitem{orlikova2019land}
+Orlíková, L., Horák, J., 2019. Land cover classification using sentinel-1 SAR data. In: 2019 International Conference on Military Technologies (ICMT). IEEE, Brno, Czech Republic, pp. 1–5.
+
+\bibitem{pei2014efficient}
+Pei, D., Li, Z., Ji, R., Sun, F., 2014. Efficient semantic image segmentation with multi-class ranking prior. Comput. Vis. Image Underst. 120, 81–90.
+
+\bibitem{rizzoli2022multimodal}
+Rizzoli, G., Barbato, F., Zanuttigh, P., 2022. Multimodal semantic segmentation in autonomous driving: A review of current approaches and future perspectives. Technologies 10 (4), 90.
+
+\bibitem{rodriguez2012assessment}
+Rodriguez-Galiano, V.F., Ghimire, B., Rogan, J., Chica-Olmo, M., Rigol-Sanchez, J.P., 2012. An assessment of the effectiveness of a random forest classifier for land-cover classification. ISPRS J. Photogramm. Remote Sens. 67, 93–104.
+
+\bibitem{tu2020regional}
+Tu, Y., Chen, B., Zhang, T., Xu, B., 2020. Regional mapping of essential urban land use categories in China: A segmentation-based approach. Remote Sens. 12 (7), 1058.
+
+\bibitem{xu2023multi}
+Xu, F., Shi, Y., Yang, W., Zhu, X., 2023. Multi-modal multi-task learning for semantic segmentation of land cover under cloudy conditions. In: 2023 IEEE International Geoscience and Remote Sensing Symposium (IGARSS). IEEE, Pasadena, USA, pp. 6274–6277.
+
+\bibitem{yu2023long}
+Yu, D., Ji, S., 2023. Long-range correlation supervision for land-cover classification from remote sensing images. IEEE Trans. Geosci. Remote Sens.
+
+\bibitem{zhang2023cmx}
+Zhang, J., Liu, H., Yang, K., Hu, X., Liu, R., Stiefelhagen, R., 2023. CMX: Crossmodal fusion for RGB-X semantic segmentation with transformers. IEEE Trans. Intell. Transp. Syst.
+
+\bibitem{zhang2024asanet}
+Zhang, P., Peng, B., Lu, C., Huang, Q., Liu, D., 2024. ASANet: Asymmetric semantic aligning network for rgb and sar image land cover classification. ISPRS J. Photogramm. Remote Sens. 218, 574–587.
+
+\bibitem{zhou2023building}
+Zhou, W., Persello, C., Li, M., Stein, A., 2023. Building use and mixed-use classification with a transformer-based network fusing satellite images and geospatial textual information. Remote Sens. Environ. 297, 113767.
+% Biography
+% \bio{}
+% % Here goes the biography details.
+% \endbio
+
+% \bio{pic1}
+% % Here goes the biography details.
+% \endbio
+
+\end{document}
